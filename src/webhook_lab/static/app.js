@@ -3,7 +3,7 @@ let items = [], selected = null;
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
 function toast(message){const el=$("#toast");el.textContent=message;el.classList.add("show");setTimeout(()=>el.classList.remove("show"),2500)}
 async function api(url, options={}){const r=await fetch(url,{headers:{"Content-Type":"application/json",...(options.headers||{})},...options});const data=await r.json().catch(()=>({detail:"Unexpected response"}));if(!r.ok)throw new Error(data.detail||"Request failed");return data}
-function status(item){const code=item.payload?.Body?.stkCallback?.ResultCode;return code===0?"success":(Number.isFinite(code)?"failure":"event")}
+function status(item){if(item.source==="daraja"||item.source.startsWith("daraja:"))return "unverified";const code=item.payload?.Body?.stkCallback?.ResultCode;return code===0?"success":(Number.isFinite(code)?"failure":"event")}
 function label(item){return item.source.startsWith("sample:")?item.source.split(":")[1].toUpperCase():item.source.toUpperCase()}
 function render(){
   $("#stat-total").textContent=items.length;$("#nav-count").textContent=items.length;
@@ -20,3 +20,18 @@ async function load(){try{items=await api("/api/callbacks");render()}catch(e){to
 async function makeSample(){const kind=confirm("Create a simulated success sample? Choose Cancel for a simulated failure.")?"success":"failure";try{const item=await api("/api/samples",{method:"POST",body:JSON.stringify({kind})});toast("Simulated callback added");selected=item.id;await load()}catch(e){toast(e.message)}}
 async function doReplay(id,target){if(!confirm("Replay this captured payload to the configured local test receiver? No payment will be made."))return;try{const result=await api(`/api/callbacks/${id}/replay`,{method:"POST",body:JSON.stringify({target})});toast(`Local receiver replied ${result.status_code}`);await load()}catch(e){toast(e.message)}}
 $("#sample").onclick=makeSample;$("#refresh").onclick=load;$("#clear").onclick=async()=>{if(!items.length||!confirm("Clear all locally stored callback history?"))return;try{await api("/api/callbacks",{method:"DELETE"});toast("History cleared");await load()}catch(e){toast(e.message)}};load();
+
+const stkForm = $("#stk-form");
+if (stkForm) stkForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const data = Object.fromEntries(new FormData(stkForm));
+  data.amount = Number(data.amount);
+  const output = $("#stk-result");
+  output.textContent = "Sending request to Daraja sandbox…";
+  try {
+    const response = await api("/api/daraja/sandbox/stk-push", {method:"POST", body:JSON.stringify(data)});
+    const result = response.result || {};
+    output.textContent = `${result.ResponseDescription || result.CustomerMessage || "Sandbox request submitted."} ${result.CheckoutRequestID ? `CheckoutRequestID: ${result.CheckoutRequestID}` : ""}`;
+    toast("Sandbox STK request submitted");
+  } catch (error) { output.textContent = error.message; }
+});

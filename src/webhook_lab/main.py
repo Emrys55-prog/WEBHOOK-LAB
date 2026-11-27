@@ -1,3 +1,4 @@
+import hmac
 import ipaddress
 import json
 from pathlib import Path
@@ -10,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .config import get_settings
+from .daraja import DarajaConfigurationError, initiate_sandbox_stk
 from . import store
 
 settings = get_settings()
@@ -39,6 +41,48 @@ async def health():
 @app.post("/hooks/daraja", status_code=201)
 async def capture_daraja(request: Request):
     return await _capture(request, "daraja")
+
+
+@app.post("/hooks/daraja/{environment}/{token}", status_code=201)
+async def capture_provider_callback(environment: str, token: str, request: Request):
+    if environment not in {"sandbox", "live"}:
+        raise HTTPException(404, "Unknown Daraja environment.")
+    expected = settings.sandbox_callback_token if environment == "sandbox" else settings.live_callback_token
+    if len(expected) < 32 or not hmac.compare_digest(token, expected):
+        raise HTTPException(404, "Callback endpoint not found.")
+    return await _capture(request, f"daraja:{environment}")
+
+
+class SandboxStkPushRequest(BaseModel):
+    phone_number: str = Field(pattern=r"^(?:\+?254|0)(?:1|7)\d{8}$")
+    amount: int = Field(ge=1, le=5000)
+    account_reference: str = Field(min_length=1, max_length=12, pattern=r"^[A-Za-z0-9_-]+$")
+    transaction_desc: str = Field(default="Webhook Lab test", min_length=1, max_length=20)
+
+
+@app.get("/api/daraja/sandbox/status")
+async def sandbox_status():
+    configured = all((settings.sandbox_consumer_key, settings.sandbox_consumer_secret,
+                      settings.sandbox_shortcode, settings.sandbox_passkey,
+                      settings.sandbox_callback_base_url, settings.sandbox_callback_token))
+    return {"environment": "sandbox", "configured": configured,
+            "live_stk_push": False, "max_test_amount_kes": 5000}
+
+
+@app.post("/api/daraja/sandbox/stk-push")
+async def sandbox_stk_push(body: SandboxStkPushRequest):
+    try:
+        result = await initiate_sandbox_stk(settings, phone_number=body.phone_number,
+            amount=body.amount, account_reference=body.account_reference,
+            transaction_desc=body.transaction_desc)
+    except DarajaConfigurationError as exc:
+        raise HTTPException(503, str(exc))
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(502, f"Daraja sandbox returned HTTP {exc.response.status_code}.")
+    except httpx.HTTPError:
+        raise HTTPException(502, "Could not reach the Daraja sandbox. Check the connection and try again.")
+    return {"environment": "sandbox", "result": result,
+            "note": "Sandbox request only. A callback will appear after Daraja delivers it to the configured HTTPS URL."}
 
 
 @app.post("/api/callbacks", status_code=201)

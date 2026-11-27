@@ -25,7 +25,7 @@ From this project folder:
 ```bash
 uv sync --extra dev
 test -f .env || cp .env.example .env
-uv run uvicorn webhook_lab.main:app --app-dir src --reload --host 127.0.0.1 --port 8000
+uv run uvicorn webhook_lab.main:app --app-dir src --reload --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
 Open <http://127.0.0.1:8000>. The interactive API reference is at <http://127.0.0.1:8000/api/docs>.
@@ -56,7 +56,7 @@ uv add package-name            # add an application dependency
 uv add --dev package-name      # add a development dependency
 uv sync --extra dev            # install the locked environment
 uv run pytest                  # run the automated checks
-uv run uvicorn webhook_lab.main:app --app-dir src --reload --host 127.0.0.1 --port 8000
+uv run uvicorn webhook_lab.main:app --app-dir src --reload --host 127.0.0.1 --port 8000 --no-access-log
 git status                     # review your changes
 git add README.md src tests    # stage chosen files
 git commit -m "Describe the improvement"
@@ -69,7 +69,10 @@ git commit -m "Describe the improvement"
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/health` | Local health check |
-| `POST` | `/hooks/daraja` | Capture incoming callback JSON |
+| `POST` | `/hooks/daraja` | Capture manual/local callback JSON |
+| `POST` | `/hooks/daraja/{sandbox|live}/{token}` | Capture callbacks using separate configured environment tokens |
+| `GET` | `/api/daraja/sandbox/status` | Check whether sandbox STK settings are present |
+| `POST` | `/api/daraja/sandbox/stk-push` | Send a sandbox-only STK Push request |
 | `GET` | `/api/callbacks` | List recent captures |
 | `GET` | `/api/callbacks/{id}` | Inspect one capture |
 | `POST` | `/api/samples` | Save a synthetic `success` or `failure` sample |
@@ -87,3 +90,25 @@ docs/                  Security notes and research decisions
 ```
 
 See [Security notes](docs/SECURITY.md) before connecting a callback tunnel. Do not expose this learning tool as a public production webhook receiver.
+
+## Receiving callbacks from Daraja
+
+The local route `POST /hooks/daraja` is for manual inspection. For callbacks sent by Safaricom, use the environment-specific routes below and set long, separate random tokens in `.env`:
+
+- Sandbox: `https://YOUR-HTTPS-HOST/hooks/daraja/sandbox/YOUR_SANDBOX_TOKEN`
+- Live: `https://YOUR-HTTPS-HOST/hooks/daraja/live/YOUR_LIVE_TOKEN`
+
+Configure the matching URL in the Daraja API request or callback URL registration flow. Safaricom must be able to reach the HTTPS host; `127.0.0.1` is not publicly reachable. The dashboard labels these records `daraja:sandbox` or `daraja:live`.
+
+**Important:** This captures and stores callback payloads; it does not prove that a payment is genuine. Treat live callback results as unverified unless your authorized integration checks transaction status independently. Do not expose the dashboard or `/api` controls publicly. The token is part of the callback URL, so disable request path logging at the public reverse proxy/server and keep the URL private. No live payment requests are sent by this callback receiver.
+## Start a sandbox STK Push
+
+Get sandbox credentials and test instructions from the [Safaricom Daraja portal](https://developer.safaricom.co.ke/). Set `SANDBOX_CONSUMER_KEY`, `SANDBOX_CONSUMER_SECRET`, `SANDBOX_SHORTCODE`, and `SANDBOX_PASSKEY` in your private `.env`. Set `SANDBOX_CALLBACK_BASE_URL` to a public HTTPS tunnel or hosted domain, and set `SANDBOX_CALLBACK_TOKEN` to a random token at least 32 characters long. The dashboard sends requests only to the fixed Daraja sandbox host and limits test amounts to KES 5,000.
+
+The browser form does not have access to credentials. Sandbox callback URL: `https://YOUR-HTTPS-HOST/hooks/daraja/sandbox/YOUR_SANDBOX_TOKEN`. For local testing, start Uvicorn without access logging so the secret callback path is not written to request logs:
+
+```bash
+uv run uvicorn webhook_lab.main:app --app-dir src --reload --host 127.0.0.1 --port 8000 --no-access-log --no-access-log
+```
+
+This starter deliberately does not send live STK Push requests. It can receive live callback payloads at the separate live route, but those are unverified and must not be used as payment confirmation without reconciliation through an authorized production integration.

@@ -9,6 +9,13 @@ class Settings(BaseSettings):
     database_path: str = "./data/webhook_lab.sqlite3"
     max_body_bytes: int = 262144
     replay_targets: str = "http://127.0.0.1:9000/hooks/test"
+    sandbox_callback_token: str = ""
+    live_callback_token: str = ""
+    sandbox_consumer_key: str = ""
+    sandbox_consumer_secret: str = ""
+    sandbox_shortcode: str = ""
+    sandbox_passkey: str = ""
+    sandbox_callback_base_url: str = ""
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     @property

@@ -53,3 +53,39 @@ def test_malformed_non_object_sample_is_not_accepted(tmp_path, monkeypatch):
     client = client_for(tmp_path, monkeypatch)
     response = client.post("/hooks/daraja", content=json.dumps(12), headers={"content-type": "application/json"})
     assert response.status_code == 400
+
+
+def test_environment_callback_requires_correct_long_token(tmp_path, monkeypatch):
+    client = client_for(tmp_path, monkeypatch)
+    token = "sandbox-token-0123456789-abcdefghijklmnop"
+    monkeypatch.setattr(main, "settings", Settings(_env_file=None,
+        database_path=str(tmp_path / "test.sqlite3"), sandbox_callback_token=token,
+        replay_targets="http://127.0.0.1:9000/hooks/test"))
+    payload = {"Body": {"stkCallback": {"ResultCode": 1032}}}
+    assert client.post(f"/hooks/daraja/sandbox/{token[:-1]}x", json=payload).status_code == 404
+    response = client.post(f"/hooks/daraja/sandbox/{token}", json=payload)
+    assert response.status_code == 201
+    assert response.json()["callback"]["source"] == "daraja:sandbox"
+
+
+def test_live_callback_uses_separate_token(tmp_path, monkeypatch):
+    client = client_for(tmp_path, monkeypatch)
+    sandbox = "sandbox-token-0123456789-abcdefghijklmnop"
+    live = "live-token-0123456789-abcdefghijklmnop"
+    monkeypatch.setattr(main, "settings", Settings(_env_file=None,
+        database_path=str(tmp_path / "test.sqlite3"), sandbox_callback_token=sandbox,
+        live_callback_token=live, replay_targets="http://127.0.0.1:9000/hooks/test"))
+    payload = {"Body": {"stkCallback": {"ResultCode": 0}}}
+    assert client.post(f"/hooks/daraja/live/{sandbox}", json=payload).status_code == 404
+    response = client.post(f"/hooks/daraja/live/{live}", json=payload)
+    assert response.status_code == 201
+    assert response.json()["callback"]["source"] == "daraja:live"
+
+
+def test_sandbox_stk_push_requires_credentials(tmp_path, monkeypatch):
+    client = client_for(tmp_path, monkeypatch)
+    response = client.post("/api/daraja/sandbox/stk-push", json={
+        "phone_number": "0712345678", "amount": 10, "account_reference": "TEST"
+    })
+    assert response.status_code == 503
+    assert "settings are incomplete" in response.json()["detail"]
