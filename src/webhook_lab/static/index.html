@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0b1118"><title>Webhook Lab · Daraja</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="/"><span class="brand-mark">w<span>.</span></span><span>webhook<span class="brand-muted">lab</span></span></a>
+    <div class="workspace"><span class="pulse"></span><span>LOCAL WORKSPACE</span><span class="chevron">⌄</span></div>
+    <div class="nav-label">WORKSPACE</div><a class="nav active" href="#inbox"><span>▤</span> Callback inbox <b id="nav-count">0</b></a><a class="nav" href="#guide"><span>⌘</span> Quick start</a>
+    <div class="sidebar-bottom"><div class="help-card"><div class="help-icon">✳</div><strong>Built for safe testing</strong><p>Sample events are simulated. Replay stays on your machine.</p></div><div class="user-row"><div class="avatar">WL</div><div><strong>Developer</strong><small>Local environment</small></div><span class="dots">···</span></div></div>
+  </aside>
+  <main class="main">
+    <header class="topbar"><div class="crumb">Workspace <span>/</span> <strong>Callback inbox</strong></div><div class="top-actions"><span class="local-pill"><i></i> LOCAL ONLY</span><a class="docs-link" href="/api/docs" target="_blank">API docs ↗</a></div></header>
+    <section class="content">
+      <div class="eyebrow"><span class="eyebrow-dot"></span> DAR AJA · CALLBACK INSPECTOR</div>
+      <div class="hero-row"><div><h1>Callback inbox</h1><p class="lede">Catch, inspect and replay Daraja callbacks in a safe local sandbox.</p></div><button class="button button-quiet" id="refresh">↻ <span>Refresh</span></button></div>
+      <div class="stats"><div class="stat"><span>CAPTURED EVENTS</span><strong id="stat-total">0</strong><small>stored on this device</small></div><div class="stat"><span>LAST RECEIVED</span><strong class="stat-date" id="stat-last">—</strong><small>callback timestamp</small></div><div class="stat"><span>REPLAY MODE</span><strong class="stat-mode"><i></i> LOCAL ONLY</strong><small>configured test receivers</small></div></div>
+      <div class="section-heading" id="inbox"><div><h2>Recent callbacks</h2><p>Your latest captured requests appear here.</p></div><div class="heading-actions"><button class="button button-outline" id="clear">Clear history</button><button class="button button-primary" id="sample">＋ <span>Send sample</span></button></div></div>
+      <div class="inbox-layout"><div class="event-list" id="events"><div class="empty"><div class="empty-icon">↙</div><strong>Nothing in the inbox yet</strong><p>Send a sample callback or POST JSON to <code>/hooks/daraja</code> to get started.</p><button class="button button-primary" id="empty-sample">＋ Send sample callback</button></div></div>
+        <section class="detail" id="detail"><div class="detail-empty"><div class="detail-glyph">{ }</div><strong>Select an event to inspect</strong><span>Full payload and request details show here.</span></div></section></div>
+      <div class="guide" id="guide"><div class="guide-mark">⌁</div><div><strong>Ready to connect your test flow?</strong><p>Send a JSON POST to <code>http://127.0.0.1:8000/hooks/daraja</code> from a local client or a tunnel you control.</p></div><a href="/api/docs" target="_blank">Explore API ↗</a></div>
+      <footer><span>WEBHOOK LAB <b>·</b> LOCAL SANDBOX</span><span>Payloads are untrusted test data. Never use this dashboard to confirm real payments.</span></footer>
+    </section>
+  </main><div class="toast" id="toast"></div><script src="/static/app.js"></script>
+</body></html>

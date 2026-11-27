@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from webhook-lab!")
+"""Daraja Webhook Lab."""

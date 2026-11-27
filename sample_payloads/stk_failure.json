@@ -1,0 +1,3 @@
+{
+  "Body": {"stkCallback": {"MerchantRequestID": "29115-34620561-1", "CheckoutRequestID": "ws_CO_TEST_20261127183001", "ResultCode": 1032, "ResultDesc": "Request cancelled by test customer."}}
+}

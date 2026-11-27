@@ -1,0 +1,138 @@
+import ipaddress
+import json
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from .config import get_settings
+from . import store
+
+settings = get_settings()
+app = FastAPI(title=settings.app_name, version="0.1.0", docs_url="/api/docs", redoc_url=None)
+STATIC = Path(__file__).parent / "static"
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+class SampleRequest(BaseModel):
+    kind: str = Field(pattern="^(success|failure)$")
+
+
+class ReplayRequest(BaseModel):
+    target: str
+
+
+@app.get("/", include_in_schema=False)
+async def dashboard():
+    return FileResponse(STATIC / "index.html")
+
+
+@app.get("/api/health")
+async def health():
+    return {"status": "ok", "app": settings.app_name, "environment": settings.app_env}
+
+
+@app.post("/hooks/daraja", status_code=201)
+async def capture_daraja(request: Request):
+    return await _capture(request, "daraja")
+
+
+@app.post("/api/callbacks", status_code=201)
+async def capture_manual(request: Request):
+    return await _capture(request, "manual")
+
+
+async def _capture(request: Request, source: str):
+    content_type = request.headers.get("content-type", "")
+    if "application/json" not in content_type.lower():
+        raise HTTPException(415, "Send a JSON request body.")
+    content_length = request.headers.get("content-length")
+    if content_length and content_length.isdigit() and int(content_length) > settings.max_body_bytes:
+        raise HTTPException(413, "Request body is too large.")
+    chunks: list[bytes] = []
+    body_size = 0
+    async for chunk in request.stream():
+        body_size += len(chunk)
+        if body_size > settings.max_body_bytes:
+            raise HTTPException(413, "Request body is too large.")
+        chunks.append(chunk)
+    body = b"".join(chunks)
+    try:
+        payload = json.loads(body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise HTTPException(400, "Request body must be valid JSON.")
+    if not isinstance(payload, (dict, list)):
+        raise HTTPException(400, "JSON body must be an object or array.")
+    safe_headers = {key.lower(): value for key, value in request.headers.items()
+                    if key.lower() in {"content-type", "user-agent", "x-request-id", "x-correlation-id"}}
+    item = store.save_callback(settings.database_file, source=source, method=request.method,
+        content_type=content_type, remote_addr=request.client.host if request.client else None,
+        headers=safe_headers, payload=payload, payload_bytes=len(body))
+    return {"accepted": True, "callback": item}
+
+
+@app.get("/api/callbacks")
+async def callbacks(limit: int = 100):
+    return store.list_callbacks(settings.database_file, max(1, min(limit, 200)))
+
+
+@app.get("/api/callbacks/{callback_id}")
+async def callback_detail(callback_id: int):
+    item = store.get_callback(settings.database_file, callback_id)
+    if not item:
+        raise HTTPException(404, "Callback not found.")
+    return item
+
+
+@app.delete("/api/callbacks")
+async def clear_history():
+    return {"deleted": store.clear_callbacks(settings.database_file)}
+
+
+@app.post("/api/samples")
+async def create_sample(body: SampleRequest):
+    payload = sample_payload(body.kind)
+    item = store.save_callback(settings.database_file, source=f"sample:{body.kind}", method="POST",
+        content_type="application/json", remote_addr="127.0.0.1", headers={"content-type": "application/json"},
+        payload=payload, payload_bytes=len(json.dumps(payload).encode()))
+    return item
+
+
+@app.post("/api/callbacks/{callback_id}/replay")
+async def replay(callback_id: int, body: ReplayRequest):
+    target = body.target.rstrip("/")
+    if target not in settings.allowed_replay_targets:
+        raise HTTPException(403, "Target is not in REPLAY_TARGETS.")
+    parsed = urlsplit(target)
+    try:
+        loopback = ipaddress.ip_address(parsed.hostname or "").is_loopback
+    except ValueError:
+        loopback = (parsed.hostname or "").lower() == "localhost"
+    if parsed.scheme != "http" or not loopback or parsed.username or parsed.password:
+        raise HTTPException(403, "Replay is limited to explicitly configured local HTTP test receivers.")
+    item = store.get_callback(settings.database_file, callback_id)
+    if not item:
+        raise HTTPException(404, "Callback not found.")
+    try:
+        async with httpx.AsyncClient(timeout=4.0, follow_redirects=False, trust_env=False) as client:
+            response = await client.post(target, json=item["payload"], headers={"X-Webhook-Lab-Replay": "true"})
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, f"Local test receiver could not be reached ({type(exc).__name__}).")
+    store.mark_replayed(settings.database_file, callback_id)
+    return {"sent": True, "target": target, "status_code": response.status_code,
+            "response_preview": response.text[:500], "redirect_followed": False}
+
+
+def sample_payload(kind: str) -> dict:
+    callback = {"MerchantRequestID": "29115-34620561-1", "CheckoutRequestID": "ws_CO_TEST_20261127183000",
+                "ResultCode": 0 if kind == "success" else 1032,
+                "ResultDesc": "The service request is processed successfully." if kind == "success" else "Request cancelled by test customer."}
+    if kind == "success":
+        callback["CallbackMetadata"] = {"Item": [
+            {"Name": "Amount", "Value": 10}, {"Name": "MpesaReceiptNumber", "Value": "TEST123ABC"},
+            {"Name": "TransactionDate", "Value": 20261127183000}, {"Name": "PhoneNumber", "Value": 254700000001}]}
+    return {"Body": {"stkCallback": callback}}
