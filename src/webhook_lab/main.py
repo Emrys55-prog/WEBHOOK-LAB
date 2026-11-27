@@ -1,6 +1,7 @@
 import hmac
 import ipaddress
 import json
+import secrets
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -15,6 +16,8 @@ from .daraja import DarajaConfigurationError, initiate_sandbox_stk
 from . import store
 
 settings = get_settings()
+CONFIG_ADMIN_KEY = secrets.token_urlsafe(32)
+print(f"Webhook Lab settings key (enter in dashboard): {CONFIG_ADMIN_KEY}")
 app = FastAPI(title=settings.app_name, version="0.1.0", docs_url="/api/docs", redoc_url=None)
 STATIC = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -28,9 +31,81 @@ class ReplayRequest(BaseModel):
     target: str
 
 
+class ConfigUpdate(BaseModel):
+    sandbox_consumer_key: str | None = None
+    sandbox_consumer_secret: str | None = None
+    sandbox_shortcode: str | None = None
+    sandbox_passkey: str | None = None
+    sandbox_callback_base_url: str | None = None
+    sandbox_callback_token: str | None = None
+    live_callback_token: str | None = None
+    replay_targets: str | None = None
+
+
 @app.get("/", include_in_schema=False)
 async def dashboard():
     return FileResponse(STATIC / "index.html")
+
+
+def config_status():
+    return {
+        "sandbox_credentials_configured": all((settings.sandbox_consumer_key, settings.sandbox_consumer_secret,
+            settings.sandbox_shortcode, settings.sandbox_passkey)),
+        "sandbox_callback_configured": bool(settings.sandbox_callback_base_url and settings.sandbox_callback_token),
+        "live_callback_configured": bool(settings.live_callback_token),
+        "replay_targets": settings.replay_targets,
+    }
+
+
+@app.get("/api/config")
+async def read_config():
+    return config_status()
+
+
+@app.put("/api/config")
+async def save_config(body: ConfigUpdate, request: Request):
+    provided_key = request.headers.get("x-webhook-lab-settings-key", "")
+    if not hmac.compare_digest(provided_key, CONFIG_ADMIN_KEY):
+        raise HTTPException(401, "Settings key is incorrect. Copy the key printed in the app terminal.")
+    updates = {key: value.strip() for key, value in body.model_dump(exclude_none=True).items() if value.strip()}
+    for field in ("sandbox_callback_token", "live_callback_token"):
+        if field in updates and len(updates[field]) < 32:
+            raise HTTPException(422, f"{field} must be at least 32 characters.")
+    if "sandbox_callback_base_url" in updates:
+        parsed = urlsplit(updates["sandbox_callback_base_url"])
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise HTTPException(422, "Callback base URL must be HTTPS and contain no credentials or query string.")
+    if "replay_targets" in updates:
+        targets = [item.strip().rstrip("/") for item in updates["replay_targets"].split(",") if item.strip()]
+        for target in targets:
+            parsed = urlsplit(target)
+            try:
+                loopback = ipaddress.ip_address(parsed.hostname or "").is_loopback
+            except ValueError:
+                loopback = (parsed.hostname or "").lower() == "localhost"
+            if parsed.scheme != "http" or not loopback or parsed.username or parsed.password:
+                raise HTTPException(422, "Replay targets must be local HTTP loopback addresses.")
+        updates["replay_targets"] = ",".join(targets)
+    env_path = Path(".env")
+    existing = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
+    env_names = {key.upper(): key for key in updates}
+    written = set()
+    output = []
+    for line in existing:
+        name = line.split("=", 1)[0].strip() if "=" in line else ""
+        if name in env_names:
+            field = env_names[name]
+            output.append(f"{name}={json.dumps(updates[field])}")
+            written.add(name)
+        else:
+            output.append(line)
+    for name, field in env_names.items():
+        if name not in written:
+            output.append(f"{name}={json.dumps(updates[field])}")
+    env_path.write_text("\n".join(output).rstrip() + "\n", encoding="utf-8")
+    global settings
+    settings = settings.model_copy(update=updates)
+    return {"saved": True, **config_status()}
 
 
 @app.get("/api/health")

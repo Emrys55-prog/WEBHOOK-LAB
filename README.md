@@ -112,3 +112,7 @@ uv run uvicorn webhook_lab.main:app --app-dir src --reload --host 127.0.0.1 --po
 ```
 
 This starter deliberately does not send live STK Push requests. It can receive live callback payloads at the separate live route, but those are unverified and must not be used as payment confirmation without reconciliation through an authorized production integration.
+
+## Configure from the dashboard
+
+Open the **Daraja settings** section and enter your sandbox credentials, callback tokens, HTTPS callback base URL, and local replay target. The app saves these values in the private `.env` file inside this project; secret values are not returned to the browser. On startup, copy the one-time settings key printed in the app terminal into the settings form. Live payment initiation remains disabled; the live token only enables receiving live callback payloads.

@@ -35,3 +35,8 @@ if (stkForm) stkForm.addEventListener("submit", async (event) => {
     toast("Sandbox STK request submitted");
   } catch (error) { output.textContent = error.message; }
 });
+
+async function loadConfigStatus(){try{const s=await api("/api/config");$("#config-status").textContent=`Sandbox credentials: ${s.sandbox_credentials_configured?"ready":"missing"} · Sandbox callback: ${s.sandbox_callback_configured?"ready":"missing"} · Live callback token: ${s.live_callback_configured?"ready":"missing"}.`;}catch(e){$("#config-status").textContent=e.message}}
+const configForm=$("#config-form");
+if(configForm)configForm.addEventListener("submit",async(event)=>{event.preventDefault();const values=Object.fromEntries(new FormData(configForm));const key=values.settings_key;delete values.settings_key;try{const result=await fetch("/api/config",{method:"PUT",headers:{"Content-Type":"application/json","X-Webhook-Lab-Settings-Key":key},body:JSON.stringify(values)});const body=await result.json();if(!result.ok)throw new Error(body.detail||"Could not save settings");toast("Settings saved");configForm.reset();loadConfigStatus()}catch(e){toast(e.message)}});
+loadConfigStatus();

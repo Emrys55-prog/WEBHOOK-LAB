@@ -25,6 +25,21 @@
         <form id="stk-form"><label>Test phone number<input name="phone_number" required placeholder="0712345678" pattern="(?:\+?254|0)(?:1|7)\d{8}"></label><label>Amount (KES)<input name="amount" required type="number" min="1" max="5000" value="10"></label><label>Account reference<input name="account_reference" required maxlength="12" value="WEBHOOKTEST"></label><button class="button button-primary" type="submit">Send sandbox request</button></form>
         <p class="sandbox-result" id="stk-result" aria-live="polite">Configure sandbox credentials and an HTTPS callback URL in .env to enable this test.</p>
       </section>
+      <section class="sandbox-card settings-card">
+        <div><div class="sandbox-kicker">APP CONFIGURATION</div><h2>Daraja settings</h2><p>Enter sandbox credentials and callback tokens here. Secrets are saved privately and never displayed back.</p><p id="config-status" class="sandbox-result">Checking configuration…</p></div>
+        <form id="config-form">
+          <label>Settings key<input name="settings_key" type="password" required placeholder="Paste key printed in the app terminal"></label>
+          <label>Sandbox consumer key<input name="sandbox_consumer_key" type="password" placeholder="Leave blank to keep existing"></label>
+          <label>Sandbox consumer secret<input name="sandbox_consumer_secret" type="password" placeholder="Leave blank to keep existing"></label>
+          <label>Sandbox shortcode<input name="sandbox_shortcode" placeholder="Daraja sandbox shortcode"></label>
+          <label>Sandbox passkey<input name="sandbox_passkey" type="password" placeholder="Leave blank to keep existing"></label>
+          <label>HTTPS callback base URL<input name="sandbox_callback_base_url" type="url" placeholder="https://your-tunnel.example"></label>
+          <label>Sandbox callback token<input name="sandbox_callback_token" type="password" placeholder="32+ random characters"></label>
+          <label>Live callback token<input name="live_callback_token" type="password" placeholder="32+ random characters"></label>
+          <label>Local replay target(s)<input name="replay_targets" placeholder="http://127.0.0.1:9000/hooks/test"></label>
+          <button class="button button-primary" type="submit">Save settings</button>
+        </form>
+      </section>
       <div class="section-heading" id="inbox"><div><h2>Recent callbacks</h2><p>Your latest captured requests appear here.</p></div><div class="heading-actions"><button class="button button-outline" id="clear">Clear history</button><button class="button button-primary" id="sample">＋ <span>Send sample</span></button></div></div>
       <div class="inbox-layout"><div class="event-list" id="events"><div class="empty"><div class="empty-icon">↙</div><strong>Nothing in the inbox yet</strong><p>Send a sample callback or POST JSON to <code>/hooks/daraja</code> to get started.</p><button class="button button-primary" id="empty-sample">＋ Send sample callback</button></div></div>
         <section class="detail" id="detail"><div class="detail-empty"><div class="detail-glyph">{ }</div><strong>Select an event to inspect</strong><span>Full payload and request details show here.</span></div></section></div>
