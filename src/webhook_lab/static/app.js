@@ -1,5 +1,10 @@
 const $ = (s) => document.querySelector(s);
 let items = [], selected = null;
+let replayTargets = [], replayTarget = "";
+function replayOptions() {
+  if (!replayTargets.length) return '<option value="">No local targets configured</option>';
+  return replayTargets.map(target => '<option value="' + esc(target) + '">' + esc(target) + '</option>').join("");
+}
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
 function toast(message){const el=$("#toast");el.textContent=message;el.classList.add("show");setTimeout(()=>el.classList.remove("show"),2500)}
 async function api(url, options={}){const r=await fetch(url,{headers:{"Content-Type":"application/json",...(options.headers||{})},...options});const data=await r.json().catch(()=>({detail:"Unexpected response"}));if(!r.ok)throw new Error(data.detail||"Request failed");return data}
@@ -13,8 +18,12 @@ function render(){
   list.querySelectorAll(".event").forEach(el=>el.onclick=()=>{selected=Number(el.dataset.id);render();showDetail(items.find(i=>i.id===selected))});
   if(!selected){selected=items[0].id;render();showDetail(items[0])}else if(items.some(i=>i.id===selected))showDetail(items.find(i=>i.id===selected));
 }
-function showDetail(i){if(!i)return;const s=status(i);$("#detail").innerHTML=`<div class="detail-head"><strong>Request details</strong><span class="tag ${s==='failure'?'failure':s==='event'?'sample':''}">${s==='success'?'SUCCESS':s==='failure'?'FAILED':esc(label(i))}</span></div><div class="detail-meta"><div><span class="meta-label">RECEIVED</span><span class="meta-value">${new Date(i.received_at).toLocaleString()}</span></div><div><span class="meta-label">METHOD · SOURCE</span><span class="meta-value">${esc(i.method)} · ${esc(label(i))}</span></div><div><span class="meta-label">BODY SIZE</span><span class="meta-value">${i.payload_bytes} bytes</span></div><div><span class="meta-label">SOURCE ADDRESS</span><span class="meta-value">${esc(i.remote_addr||"unknown")}</span></div></div><div class="json-wrap"><div class="json-title"><span>JSON PAYLOAD</span><button class="button button-quiet copy" style="height:25px;padding:0 8px;font-size:9px">Copy JSON</button></div><pre class="json">${esc(JSON.stringify(i.payload,null,2))}</pre></div><div class="replay-row"><select aria-label="Configured local replay target"><option value="http://127.0.0.1:9000/hooks/test">Local test receiver · 127.0.0.1:9000</option></select><button class="button button-outline replay">↗ Replay</button></div>`;
-  $(".copy").onclick=async()=>{await navigator.clipboard.writeText(JSON.stringify(i.payload,null,2));toast("Payload copied")};$(".replay").onclick=()=>doReplay(i.id,$(".replay-row select").value);
+function showDetail(i){if(!i)return;const s=status(i);$("#detail").innerHTML=`<div class="detail-head"><strong>Request details</strong><span class="tag ${s==='failure'?'failure':s==='event'?'sample':''}">${s==='success'?'SUCCESS':s==='failure'?'FAILED':esc(label(i))}</span></div><div class="detail-meta"><div><span class="meta-label">RECEIVED</span><span class="meta-value">${new Date(i.received_at).toLocaleString()}</span></div><div><span class="meta-label">METHOD · SOURCE</span><span class="meta-value">${esc(i.method)} · ${esc(label(i))}</span></div><div><span class="meta-label">BODY SIZE</span><span class="meta-value">${i.payload_bytes} bytes</span></div><div><span class="meta-label">SOURCE ADDRESS</span><span class="meta-value">${esc(i.remote_addr||"unknown")}</span></div></div><div class="json-wrap"><div class="json-title"><span>JSON PAYLOAD</span><button class="button button-quiet copy" style="height:25px;padding:0 8px;font-size:9px">Copy JSON</button></div><pre class="json">${esc(JSON.stringify(i.payload,null,2))}</pre></div><div class="replay-row"><select aria-label="Configured local replay target">${replayOptions()}</select><button class="button button-outline replay">↗ Replay</button></div>`;
+  $(".copy").onclick=async()=>{await navigator.clipboard.writeText(JSON.stringify(i.payload,null,2));toast("Payload copied")};const targetSelect = $(".replay-row select");
+  targetSelect.value = replayTarget;
+  targetSelect.onchange = () => { replayTarget = targetSelect.value; };
+  $(".replay").disabled = !replayTargets.length;
+  $(".replay").onclick=()=>doReplay(i.id,targetSelect.value);
 }
 async function load(){try{items=await api("/api/callbacks");render()}catch(e){toast(e.message)}}
 async function makeSample(){const kind=confirm("Create a simulated success sample? Choose Cancel for a simulated failure.")?"success":"failure";try{const item=await api("/api/samples",{method:"POST",body:JSON.stringify({kind})});toast("Simulated callback added");selected=item.id;await load()}catch(e){toast(e.message)}}
@@ -36,7 +45,11 @@ if (stkForm) stkForm.addEventListener("submit", async (event) => {
   } catch (error) { output.textContent = error.message; }
 });
 
-async function loadConfigStatus(){try{const s=await api("/api/config");$("#config-status").textContent=`Sandbox credentials: ${s.sandbox_credentials_configured?"ready":"missing"} · Sandbox callback: ${s.sandbox_callback_configured?"ready":"missing"} · Live callback token: ${s.live_callback_configured?"ready":"missing"}.`;}catch(e){$("#config-status").textContent=e.message}}
+async function loadConfigStatus(){try{const s=await api("/api/config");
+  replayTargets = String(s.replay_targets || "").split(",").map(t => t.trim()).filter(Boolean);
+  if (!replayTargets.includes(replayTarget)) replayTarget = replayTargets[0] || "";
+  if (items.length) render();
+  $("#config-status").textContent=`Sandbox credentials: ${s.sandbox_credentials_configured?"ready":"missing"} · Sandbox callback: ${s.sandbox_callback_configured?"ready":"missing"} · Live callback token: ${s.live_callback_configured?"ready":"missing"}.`;}catch(e){$("#config-status").textContent=e.message}}
 const configForm=$("#config-form");
 if(configForm)configForm.addEventListener("submit",async(event)=>{event.preventDefault();const values=Object.fromEntries(new FormData(configForm));const key=values.settings_key;delete values.settings_key;try{const result=await fetch("/api/config",{method:"PUT",headers:{"Content-Type":"application/json","X-Webhook-Lab-Settings-Key":key},body:JSON.stringify(values)});const body=await result.json();if(!result.ok)throw new Error(body.detail||"Could not save settings");toast("Settings saved");configForm.reset();loadConfigStatus()}catch(e){toast(e.message)}});
 loadConfigStatus();

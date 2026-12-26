@@ -146,3 +146,17 @@ uv run --no-sync uvicorn tests.receiver:app --host 127.0.0.1 --port 9000
 ```
 
 Leave that terminal open, return to the dashboard and choose **Replay** again. The receiver prints the keys it received in the second terminal. This sends a copy to your local test receiver and does not initiate another payment. If you configured a different target, start the receiver at that exact address instead.
+
+## Connect your own local app for replay
+
+Apps that may need payment callbacks include an online shop updating an order, a billing app recording an invoice payment, a booking system checking a deposit, or a reporting service recording a transaction.
+
+To test one of these apps locally
+
+1. Give your app an HTTP POST route that accepts JSON. For example, run your test app on `127.0.0.1:9100` with a route at `/webhooks/daraja`.
+2. In Webhook Lab, open **Daraja settings**. Set **Local replay target(s)** to `http://127.0.0.1:9100/webhooks/daraja`. Separate multiple local URLs with commas.
+3. Save using the settings key from the app terminal. The replay selector lists the saved URLs.
+4. Keep your test app running. Select a captured or synthetic callback, choose its target and click **Replay**.
+5. Check your app's response and logs. Webhook Lab shows the HTTP status it received.
+
+Replay is manual and sends a copy of the stored JSON to the selected local endpoint. It does not initiate a payment or automatically forward new callbacks. Use a test route that cannot trigger real fulfillment or financial changes. Public replay targets are blocked.
