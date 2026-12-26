@@ -1,118 +1,148 @@
 # Daraja Webhook Lab
 
-A local-first callback inspector for learning and testing Daraja-style webhook integrations. It captures JSON requests, stores a searchable inbox in SQLite, generates synthetic STK success/failure examples, and can replay a captured sample to an explicitly configured local receiver.
+Webhook Lab is a local dashboard for developers who need to see and debug Daraja callbacks. It receives JSON, saves it in SQLite, and shows the payload and request details in the browser.
 
-**No payment initiation. No transaction verification. No public replay targets.** Callback contents are untrusted test data.
+## The problem
 
-## What is included
+An STK request can be accepted before its final result arrives. Safaricom sends the result later to the callback URL supplied by the integration. A developer running an app on `localhost` cannot normally receive requests from the public internet. Missing callbacks and unfamiliar payloads make debugging difficult.
 
-- FastAPI receiver at `POST /hooks/daraja` and manual capture at `POST /api/callbacks`
-- Dark developer dashboard with history, JSON inspection, sample creation, copy, clear, and replay
-- SQLite persistence with timestamps and request metadata
-- Payload and JSON content-type limits; request headers are allowlisted
-- Local-only replay guard with exact environment allowlist, no redirects, no proxy inheritance, short timeout
-- Success and failure STK callback examples
-- Pytest suite and OpenAPI docs at `/api/docs`
+## The solution
 
-## Requirements
+The lab provides a callback receiver, an inbox, sample events, local replay and an optional Cloudflare Quick Tunnel. The tunnel gives the callback listener a temporary public HTTPS address. The dashboard stays on your computer.
 
-Windows with Git Bash, Python 3.11+, Git, and `uv`. Open the project folder in VS Code after setup.
+| Feature | Benefit |
+| --- | --- |
+| Callback inbox | Inspect result codes, IDs and metadata |
+| SQLite history | Review earlier messages after restarting |
+| Sample callbacks | Explore the dashboard without contacting Safaricom |
+| Local replay | Test a configured local receiver with a saved payload |
+| Sandbox STK form | Submit a sandbox request using your own Daraja settings |
+| Separate callback routes | Keep sandbox and live captures labeled separately |
 
-## Start in Git Bash
+The lab does not initiate live payments or verify that a payment is genuine. Callback tokens protect the URL but do not authenticate Safaricom. Never use an unverified callback as proof of payment.
 
-From this project folder:
+## Get the app on another Windows PC
+
+1. On the computer that has the project, build a clean ZIP from Git Bash in the project folder.
+
+   ```bash
+   uv run --no-sync python scripts/package.py
+   ```
+
+2. Share `dist/Daraja-Webhook-Lab.zip` through a trusted channel. The ZIP excludes your private `.env`, database, virtual environment and Cloudflare executable. Review project files before sharing.
+3. On the other PC, extract the ZIP to a folder such as `C:\Daraja-Webhook-Lab`. Do not run it from inside the ZIP.
+4. Install uv in PowerShell or Windows Terminal.
+
+   ```powershell
+   winget install --id astral-sh.uv --exact
+   ```
+
+5. For public callbacks, install Cloudflare's tool as well.
+
+   ```powershell
+   winget install --id Cloudflare.cloudflared --exact
+   ```
+
+6. Reopen the terminal after installation. Double-click `start.cmd` in the extracted folder. The first run downloads Python and dependencies through uv, so internet access is needed.
+7. Open <http://127.0.0.1:8080> in your browser. Enter your own Daraja sandbox credentials in **Daraja settings**. Use the settings key printed in the terminal and save.
+
+The recipient needs their own authorized Daraja credentials. Do not send consumer secrets, passkeys, callback tokens or payment logs with the ZIP. The app creates a private `.env` on first start and stores local settings there.
+
+Official setup references
+
+- [uv installation](https://docs.astral.sh/uv/getting-started/installation/)
+- [Cloudflare downloads](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)
+- [Safaricom Daraja portal](https://developer.safaricom.co.ke/)
+
+## Start with Git Bash
+
+From the extracted project folder run
 
 ```bash
-uv sync --extra dev
+bash start.sh
+```
+
+Or run the steps individually
+
+```bash
+uv sync --locked --extra dev
 test -f .env || cp .env.example .env
-uv run uvicorn webhook_lab.main:app --app-dir src --reload --host 127.0.0.1 --port 8000 --no-access-log
+uv run --no-sync uvicorn webhook_lab.main:app --app-dir src --host 127.0.0.1 --port 8080 --no-access-log
 ```
 
-Open <http://127.0.0.1:8000>. The interactive API reference is at <http://127.0.0.1:8000/api/docs>.
+Keep the terminal open. Stop the app with `Ctrl+C`. The dashboard is at <http://127.0.0.1:8080> and API docs are at <http://127.0.0.1:8080/api/docs>.
 
-To test replay, run a separate local receiver in a second Git Bash terminal:
+## Receive a sandbox callback
+
+1. Save your sandbox credentials and generate a sandbox callback token in **Daraja settings**.
+2. Under **Public callback tunnel**, select **Sandbox** and a free local callback port such as `8081`.
+3. Click **Start tunnel**, confirm the public connection and enter the settings key from the terminal.
+4. Wait for **Active**. The app checks that the public HTTPS address reaches the callback listener.
+5. Use the sandbox STK form when you are ready to test. While the sandbox tunnel is active, the app uses its address for the request. Check **Recent callbacks** for the later result.
+6. Stop the tunnel when finished. Its address changes after restarting it.
+
+The dashboard uses port `8080`. The callback listener uses the separate port you select. Port `8081` stays on loopback and Cloudflare forwards traffic to it. Only the selected callback route and a health check are exposed.
+
+## Why a tunnel can take time
+
+Cloudflare can issue a hostname before DNS resolvers and routing can reach it. The app keeps the same tunnel open and retries its public check. Different networks can resolve a new hostname at different times. [Cloudflare explains DNS caching here](https://developers.cloudflare.com/dns/troubleshooting/dns-issues/).
+
+- **Waiting for public DNS and routing** means the app is still checking. Give it time and keep the app running.
+- **DNS lookup failed** can also mean your network cannot resolve the hostname. Check your internet connection and try `nslookup YOUR-TUNNEL-HOST` using only the hostname shown in the dashboard. If it persists, contact your network administrator.
+- **Cannot use local callback port** means the selected port is busy or unavailable. Choose another free port such as `8082`.
+- **Cloudflared is missing** means the tool needs to be installed or available on PATH. Reopen the terminal after installation.
+- If the public check remains unsuccessful, check network or firewall restrictions with your administrator. Cloudflare documents outbound connectivity requirements in its [troubleshooting guide](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/troubleshoot-tunnels/connectivity-prechecks/).
+
+Avoid repeatedly restarting while DNS is catching up. Each restart creates a new hostname. Quick Tunnels are intended for development and have no uptime guarantee. For production, use a properly secured, stable hosted endpoint or managed tunnel.
+
+## Try the dashboard without a tunnel
+
+Click **Send sample** to create a synthetic success or failure callback. Select an event to inspect its JSON. To test a local receiver, open a second Git Bash terminal in the project folder and run
 
 ```bash
-uv run uvicorn tests.receiver:app --host 127.0.0.1 --port 9000
+uv run --no-sync uvicorn tests.receiver:app --host 127.0.0.1 --port 9000
 ```
 
-Then select a callback and choose **Replay** in the dashboard. The replay destination must match `REPLAY_TARGETS` exactly and point to loopback. Add more local receiver URLs to `.env` as a comma-separated list, then restart the app.
+Choose **Replay** on a stored event. Replay is limited to explicitly configured loopback targets in `REPLAY_TARGETS`. It sends the stored payload to the local receiver without initiating a payment.
 
-## Send a callback with curl
+You can also send a sample manually
 
 ```bash
-curl -i http://127.0.0.1:8000/hooks/daraja \
+curl -i http://127.0.0.1:8080/hooks/daraja \
   -H 'Content-Type: application/json' \
   --data-binary @sample_payloads/stk_success.json
 ```
 
-Create sample callbacks from the dashboard using **Send sample**. Those examples use fabricated test identifiers and values.
+## Callback routes and privacy
 
-## Improve the project
+Manual local capture uses `POST /hooks/daraja`. Provider callbacks use `POST /hooks/daraja/{sandbox|live}/{token}` with separate random tokens. The **Copy callback URL** button provides the active tunnel URL and token. Keep that URL private.
 
-```bash
-code .                         # open the current folder in VS Code
-uv add package-name            # add an application dependency
-uv add --dev package-name      # add a development dependency
-uv sync --extra dev            # install the locked environment
-uv run pytest                  # run the automated checks
-uv run uvicorn webhook_lab.main:app --app-dir src --reload --host 127.0.0.1 --port 8000 --no-access-log
-git status                     # review your changes
-git add README.md src tests    # stage chosen files
-git commit -m "Describe the improvement"
-```
+Sandbox and live captures are labeled separately. Live capture is for inspection only. An authorized production integration must independently reconcile transaction status before acting on a payment. Never publish the dashboard or its settings API. See [Security notes](docs/SECURITY.md).
 
-`uv` creates and uses `.venv` automatically. You do not need to activate it manually.
+Safaricom's [Daraja FAQ](https://developer.safaricom.co.ke/faqs) describes automatic reversal of STK test funds at 6 a.m. the next day. Check your own confirmation and balance if funds were deducted.
 
-## API overview
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/api/health` | Local health check |
-| `POST` | `/hooks/daraja` | Capture manual/local callback JSON |
-| `POST` | `/hooks/daraja/{sandbox|live}/{token}` | Capture callbacks using separate configured environment tokens |
-| `GET` | `/api/daraja/sandbox/status` | Check whether sandbox STK settings are present |
-| `POST` | `/api/daraja/sandbox/stk-push` | Send a sandbox-only STK Push request |
-| `GET` | `/api/callbacks` | List recent captures |
-| `GET` | `/api/callbacks/{id}` | Inspect one capture |
-| `POST` | `/api/samples` | Save a synthetic `success` or `failure` sample |
-| `POST` | `/api/callbacks/{id}/replay` | Send a stored payload to a configured local test receiver |
-| `DELETE` | `/api/callbacks` | Clear local history |
-
-## Project layout
-
-```text
-src/webhook_lab/       FastAPI application and SQLite store
-src/webhook_lab/static Dashboard HTML, CSS, and JavaScript
-sample_payloads/       Synthetic callback JSON fixtures
-tests/                 Automated API and security-boundary tests
-docs/                  Security notes and research decisions
-```
-
-See [Security notes](docs/SECURITY.md) before connecting a callback tunnel. Do not expose this learning tool as a public production webhook receiver.
-
-## Receiving callbacks from Daraja
-
-The local route `POST /hooks/daraja` is for manual inspection. For callbacks sent by Safaricom, use the environment-specific routes below and set long, separate random tokens in `.env`:
-
-- Sandbox: `https://YOUR-HTTPS-HOST/hooks/daraja/sandbox/YOUR_SANDBOX_TOKEN`
-- Live: `https://YOUR-HTTPS-HOST/hooks/daraja/live/YOUR_LIVE_TOKEN`
-
-Configure the matching URL in the Daraja API request or callback URL registration flow. Safaricom must be able to reach the HTTPS host; `127.0.0.1` is not publicly reachable. The dashboard labels these records `daraja:sandbox` or `daraja:live`.
-
-**Important:** This captures and stores callback payloads; it does not prove that a payment is genuine. Treat live callback results as unverified unless your authorized integration checks transaction status independently. Do not expose the dashboard or `/api` controls publicly. The token is part of the callback URL, so disable request path logging at the public reverse proxy/server and keep the URL private. No live payment requests are sent by this callback receiver.
-## Start a sandbox STK Push
-
-Get sandbox credentials and test instructions from the [Safaricom Daraja portal](https://developer.safaricom.co.ke/). Set `SANDBOX_CONSUMER_KEY`, `SANDBOX_CONSUMER_SECRET`, `SANDBOX_SHORTCODE`, and `SANDBOX_PASSKEY` in your private `.env`. Set `SANDBOX_CALLBACK_BASE_URL` to a public HTTPS tunnel or hosted domain, and set `SANDBOX_CALLBACK_TOKEN` to a random token at least 32 characters long. The dashboard sends requests only to the fixed Daraja sandbox host and limits test amounts to KES 5,000.
-
-The browser form does not have access to credentials. Sandbox callback URL: `https://YOUR-HTTPS-HOST/hooks/daraja/sandbox/YOUR_SANDBOX_TOKEN`. For local testing, start Uvicorn without access logging so the secret callback path is not written to request logs:
+## Develop and test
 
 ```bash
-uv run uvicorn webhook_lab.main:app --app-dir src --reload --host 127.0.0.1 --port 8000 --no-access-log --no-access-log
+code .
+uv run pytest
+git status
 ```
 
-This starter deliberately does not send live STK Push requests. It can receive live callback payloads at the separate live route, but those are unverified and must not be used as payment confirmation without reconciliation through an authorized production integration.
+The application lives in `src/webhook_lab`, dashboard assets in `src/webhook_lab/static`, tests in `tests`, and sample JSON in `sample_payloads`. The private SQLite database is created under `data` by default. Edit source in VS Code and restart the launcher after changes. For automatic reload during development
 
-## Configure from the dashboard
+```bash
+uv run --no-sync uvicorn webhook_lab.main:app --app-dir src --reload --host 127.0.0.1 --port 8080 --no-access-log
+```
 
-Open the **Daraja settings** section and enter your sandbox credentials, callback tokens, HTTPS callback base URL, and local replay target. The app saves these values in the private `.env` file inside this project; secret values are not returned to the browser. On startup, copy the one-time settings key printed in the app terminal into the settings form. Live payment initiation remains disabled; the live token only enables receiving live callback payloads.
+Build a fresh shareable ZIP after changes with `uv run --no-sync python scripts/package.py`. The package contains selected project files only. Review the ZIP before sharing any custom source or samples.
+
+## Replay says the local receiver could not be reached
+
+The default replay target is `http://127.0.0.1:9000/hooks/test`. It needs its own running application. Open a second Git Bash terminal in the project folder and run
+
+```bash
+uv run --no-sync uvicorn tests.receiver:app --host 127.0.0.1 --port 9000
+```
+
+Leave that terminal open, return to the dashboard and choose **Replay** again. The receiver prints the keys it received in the second terminal. This sends a copy to your local test receiver and does not initiate another payment. If you configured a different target, start the receiver at that exact address instead.

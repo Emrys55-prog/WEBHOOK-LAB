@@ -40,6 +40,14 @@
           <button class="button button-primary" type="submit">Save settings</button>
         </form>
       </section>
+      <section class="sandbox-card settings-card">
+        <div><div class="sandbox-kicker">TEMPORARY HTTPS</div><h2>Public callback tunnel</h2>
+        <p>Start a Cloudflare Quick Tunnel only when you need it. The public listener accepts callbacks for the selected environment only. Quick Tunnels are for testing and their address changes when restarted.</p></div>
+        <div><label>Callback environment <select id="tunnel-scope"><option value="sandbox">Sandbox</option><option value="live">Live</option></select></label>
+        <label>Local callback port <input id="tunnel-port" type="number" min="1024" max="65535" value="8081" required></label>
+        <div class="heading-actions"><button class="button button-primary" id="tunnel-start">Start tunnel</button><button class="button button-outline" id="tunnel-stop" disabled>Stop tunnel</button><button class="button button-outline" id="tunnel-copy" disabled>Copy callback URL</button></div>
+        <p id="tunnel-status" aria-live="polite">Checking tunnel availability…</p></div>
+      </section>
       <div class="section-heading" id="inbox"><div><h2>Recent callbacks</h2><p>Your latest captured requests appear here.</p></div><div class="heading-actions"><button class="button button-outline" id="clear">Clear history</button><button class="button button-primary" id="sample">＋ <span>Send sample</span></button></div></div>
       <div class="inbox-layout"><div class="event-list" id="events"><div class="empty"><div class="empty-icon">↙</div><strong>Nothing in the inbox yet</strong><p>Send a sample callback or POST JSON to <code>/hooks/daraja</code> to get started.</p><button class="button button-primary" id="empty-sample">＋ Send sample callback</button></div></div>
         <section class="detail" id="detail"><div class="detail-empty"><div class="detail-glyph">{ }</div><strong>Select an event to inspect</strong><span>Full payload and request details show here.</span></div></section></div>

@@ -1,3 +1,4 @@
+import asyncio
 import hmac
 import ipaddress
 import json
@@ -13,9 +14,11 @@ from pydantic import BaseModel, Field
 
 from .config import get_settings
 from .daraja import DarajaConfigurationError, initiate_sandbox_stk
+from .tunnel import TunnelManager
 from . import store
 
 settings = get_settings()
+tunnel_manager = TunnelManager()
 CONFIG_ADMIN_KEY = secrets.token_urlsafe(32)
 print(f"Webhook Lab settings key (enter in dashboard): {CONFIG_ADMIN_KEY}")
 app = FastAPI(title=settings.app_name, version="0.1.0", docs_url="/api/docs", redoc_url=None)
@@ -108,6 +111,59 @@ async def save_config(body: ConfigUpdate, request: Request):
     return {"saved": True, **config_status()}
 
 
+class TunnelRequest(BaseModel):
+    scope: str = Field(pattern="^(sandbox|live)$")
+    port: int = Field(default=8081, ge=1024, le=65535)
+
+
+def require_settings_key(request: Request):
+    if not hmac.compare_digest(request.headers.get("x-webhook-lab-settings-key", ""), CONFIG_ADMIN_KEY):
+        raise HTTPException(401, "Enter the settings key printed in the app terminal.")
+
+
+@app.get("/api/tunnel/status")
+async def tunnel_status():
+    return tunnel_manager.status()
+
+
+@app.post("/api/tunnel/start")
+async def start_tunnel(body: TunnelRequest, request: Request):
+    require_settings_key(request)
+    token = settings.sandbox_callback_token if body.scope == "sandbox" else settings.live_callback_token
+    if len(token) < 32 or not all(c.isalnum() or c in "-_" for c in token):
+        raise HTTPException(422, "Configure a URL-safe callback token of at least 32 characters first.")
+    try:
+        return await tunnel_manager.start(body.scope, capture_provider_callback, body.port)
+    except (RuntimeError, OSError, asyncio.TimeoutError) as exc:
+        raise HTTPException(503, str(exc) or "Tunnel startup timed out.")
+
+
+@app.post("/api/tunnel/stop")
+async def stop_tunnel(request: Request):
+    require_settings_key(request)
+    return await tunnel_manager.stop()
+
+
+@app.post("/api/tunnel/callback-url")
+async def tunnel_callback_url(body: TunnelRequest, request: Request):
+    require_settings_key(request)
+    base = tunnel_manager.base_for(body.scope)
+    if not base:
+        raise HTTPException(409, "No active tunnel for that environment.")
+    token = settings.sandbox_callback_token if body.scope == "sandbox" else settings.live_callback_token
+    return {"url": f"{base}/hooks/daraja/{body.scope}/{token}"}
+
+
+@app.on_event("shutdown")
+async def stop_tunnel_on_shutdown():
+    await tunnel_manager.stop()
+
+
+def effective_sandbox_settings():
+    base = tunnel_manager.base_for("sandbox")
+    return settings.model_copy(update={"sandbox_callback_base_url": base}) if base else settings
+
+
 @app.get("/api/health")
 async def health():
     return {"status": "ok", "app": settings.app_name, "environment": settings.app_env}
@@ -139,7 +195,7 @@ class SandboxStkPushRequest(BaseModel):
 async def sandbox_status():
     configured = all((settings.sandbox_consumer_key, settings.sandbox_consumer_secret,
                       settings.sandbox_shortcode, settings.sandbox_passkey,
-                      settings.sandbox_callback_base_url, settings.sandbox_callback_token))
+                      effective_sandbox_settings().sandbox_callback_base_url, settings.sandbox_callback_token))
     return {"environment": "sandbox", "configured": configured,
             "live_stk_push": False, "max_test_amount_kes": 5000}
 
@@ -147,7 +203,7 @@ async def sandbox_status():
 @app.post("/api/daraja/sandbox/stk-push")
 async def sandbox_stk_push(body: SandboxStkPushRequest):
     try:
-        result = await initiate_sandbox_stk(settings, phone_number=body.phone_number,
+        result = await initiate_sandbox_stk(effective_sandbox_settings(), phone_number=body.phone_number,
             amount=body.amount, account_reference=body.account_reference,
             transaction_desc=body.transaction_desc)
     except DarajaConfigurationError as exc:

@@ -40,3 +40,75 @@ async function loadConfigStatus(){try{const s=await api("/api/config");$("#confi
 const configForm=$("#config-form");
 if(configForm)configForm.addEventListener("submit",async(event)=>{event.preventDefault();const values=Object.fromEntries(new FormData(configForm));const key=values.settings_key;delete values.settings_key;try{const result=await fetch("/api/config",{method:"PUT",headers:{"Content-Type":"application/json","X-Webhook-Lab-Settings-Key":key},body:JSON.stringify(values)});const body=await result.json();if(!result.ok)throw new Error(body.detail||"Could not save settings");toast("Settings saved");configForm.reset();loadConfigStatus()}catch(e){toast(e.message)}});
 loadConfigStatus();
+
+
+let tunnelSettingsKey = "";
+function getTunnelKey() {
+  if (!tunnelSettingsKey) tunnelSettingsKey = prompt("Enter the settings key printed in the app terminal:") || "";
+  return tunnelSettingsKey;
+}
+async function tunnelAction(path, body) {
+  const key = getTunnelKey();
+  if (!key) throw new Error("Settings key required.");
+  try {
+    return await api(path, {method:"POST", headers:{"Content-Type":"application/json", "X-Webhook-Lab-Settings-Key":key},
+      ...(body ? {body:JSON.stringify(body)} : {})});
+  } catch (error) { tunnelSettingsKey = ""; throw error; }
+}
+let tunnelPending = false;
+async function loadTunnelStatus() {
+  try {
+    const s = await api("/api/tunnel/status");
+    const out = $("#tunnel-status");
+    tunnelPending = Boolean(s.pending);
+    const running = s.active || s.pending;
+    out.textContent = s.active ? `Active for ${s.scope} on local port ${s.listener_port}: ${s.base_url}` :
+      s.pending ? `Waiting for public DNS and routing. Keeping the tunnel open: ${s.base_url}${s.verification_error ? " · " + s.verification_error : ""}` :
+      (s.available ? "Tunnel stopped." : "cloudflared is missing. See the README for installation.");
+    $("#tunnel-start").disabled = running || !s.available;
+    $("#tunnel-stop").disabled = !running;
+    $("#tunnel-copy").disabled = !s.active;
+    $("#tunnel-scope").disabled = running;
+    $("#tunnel-port").disabled = running;
+    if (running) $("#tunnel-port").value = s.listener_port;
+    if (running) $("#tunnel-scope").value = s.scope;
+  } catch (error) { $("#tunnel-status").textContent = error.message; }
+}
+$("#tunnel-start").onclick = async () => {
+  const scope = $("#tunnel-scope").value;
+  const portInput = $("#tunnel-port");
+  if (!portInput.reportValidity()) return;
+  const port = Number(portInput.value);
+  const warning = scope === "live" ? "Live callback data will pass through Cloudflare. Quick Tunnels are for testing and are not suitable for production. " : "";
+  if (!confirm(warning + "Start a temporary public HTTPS tunnel for " + scope + " callbacks?")) return;
+  $("#tunnel-status").textContent = "Starting tunnel…";
+  try { await tunnelAction("/api/tunnel/start", {scope, port}); toast("Tunnel started. Checking public connection."); await loadTunnelStatus(); }
+  catch (error) { $("#tunnel-status").textContent = error.message; }
+};
+$("#tunnel-stop").onclick = async () => {
+  try { await tunnelAction("/api/tunnel/stop"); toast("Tunnel stopped"); await loadTunnelStatus(); }
+  catch (error) { toast(error.message); }
+};
+$("#tunnel-copy").onclick = async () => {
+  try {
+    const result = await tunnelAction("/api/tunnel/callback-url", {scope:$("#tunnel-scope").value});
+    await navigator.clipboard.writeText(result.url); toast("Callback URL copied");
+  } catch (error) { toast(error.message); }
+};
+loadTunnelStatus();
+setInterval(() => { if (tunnelPending) loadTunnelStatus(); }, 3000);
+
+for (const field of ["sandbox_callback_token", "live_callback_token"]) {
+  const input = document.querySelector(`#config-form [name="${field}"]`);
+  if (!input) continue;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "button button-outline";
+  button.textContent = "Generate token";
+  button.addEventListener("click", () => {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    input.value = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+    toast("Token generated. Save settings to use it.");
+  });
+  input.insertAdjacentElement("afterend", button);
+}

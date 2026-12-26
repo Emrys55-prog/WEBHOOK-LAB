@@ -16,3 +16,7 @@ build/
 /data
 data/data/
 data/
+
+# Local Cloudflare executable
+tools/cloudflared.exe
+tools/cloudflared.download
