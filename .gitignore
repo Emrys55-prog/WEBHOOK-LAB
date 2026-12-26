@@ -13,4 +13,6 @@ build/
 *.egg-info/
 .vscode/
 .DS_Store
-
+/data
+data/data/
+data/
