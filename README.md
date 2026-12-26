@@ -149,7 +149,16 @@ Leave that terminal open, return to the dashboard and choose **Replay** again. T
 
 ## Connect your own local app for replay
 
-Apps that may need payment callbacks include an online shop updating an order, a billing app recording an invoice payment, a booking system checking a deposit, or a reporting service recording a transaction.
+### Apps that benefit from callbacks
+
+| App | What it can do |
+| --- | --- |
+| Online shop | Update an order after payment verification |
+| School fees system | Record verified fee payments |
+| Booking system | Track deposits |
+| Billing app | Update invoice status |
+| Accounting app | Record transactions |
+| Notification service | Send payment updates |
 
 To test one of these apps locally
 
